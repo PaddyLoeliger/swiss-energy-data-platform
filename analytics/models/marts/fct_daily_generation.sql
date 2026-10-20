@@ -1,3 +1,9 @@
+-- Grain: every calendar day from the source minimum through maximum date.
+-- A day is COMPLETE only when it reports exactly the six reviewed carriers in
+-- dim_energy_carrier (no more, no fewer, none unknown). A day is USABLE when
+-- complete AND free of negative values. usable_total_gwh is the signed total
+-- for usable days only and NULL otherwise: we never substitute a fabricated
+-- zero or a partial total for an incomplete/flagged day. Zero is valid.
 {{ config(indexes=[{'columns': ['production_date'], 'unique': true}]) }}
 with bounds as (
     select min(production_date) as first_day, max(production_date) as last_day

@@ -4,10 +4,12 @@ A local Python -> PostgreSQL -> dbt pipeline for Swiss electricity-production da
 
 **Phases 1 and 2 are implemented and verified locally and in GitHub Actions. Phases 3-6 are planned.**
 
+- [New to the project? Start with the onboarding guide](docs/ONBOARDING.md)
 - [Documentation index and all phase guides](docs/INDEX.md)
 - [Phase 1: setup, ingestion, configuration and recovery](docs/PHASE1.md)
 - [Phase 2: dbt models, metric definitions and analytics validation](docs/PHASE2.md)
 - [Validation evidence](docs/VALIDATION.md) and [incremental roadmap](docs/ROADMAP.md)
+- [Decision log](docs/DECISIONS.md): recorded engineering choices and tradeoffs
 - [GitHub repository](https://github.com/PaddyLoeliger/swiss-energy-data-platform) and [Actions](https://github.com/PaddyLoeliger/swiss-energy-data-platform/actions)
 
 ## Start locally
@@ -49,7 +51,7 @@ Use PowerShell 7 and a running Linux-container Docker engine with Compose v2. Ho
 ```mermaid
 flowchart LR
   source[SFOE public CSV] --> raw[Checksum-addressed raw snapshot]
-  raw --> python[Python validation and transactional upsert]
+  raw --> python[Python validation and transactional snapshot reconciliation]
   python --> postgres[PostgreSQL public schema]
   postgres --> dbt[dbt analytics schema]
   dbt --> outputs[Daily mix / rolling averages / quality status]
@@ -59,7 +61,7 @@ The verified snapshot contains 25,098 observations ending on 14 June 2026. On th
 
 ## Development and CI
 
-Code is baked into Docker images. Rebuild ingestion with `build` after source edits; `analytics` and both test tasks rebuild their relevant image automatically. `.env`, raw data and generated dbt artifacts are excluded from Git. Docker volumes are separate from the repository.
+Code is baked into Docker images. Rebuild ingestion with `build` after source edits; `analytics` and both test tasks rebuild their relevant image automatically. `.env`, raw data and generated dbt artifacts are excluded from Git. Docker volumes are separate from the repository. `test` and `analytics-test` share one ephemeral test database; run them sequentially, not in parallel.
 
 [CI](.github/workflows/ci.yml) runs ingestion tests and the dbt correction/quality scenario sequentially on pushes and pull requests. It requires registry/package downloads but no live energy-source download. The workflow uses an isolated test database, generated ephemeral credentials and read-only GitHub repository permissions.
 

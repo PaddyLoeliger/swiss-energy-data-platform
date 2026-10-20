@@ -54,3 +54,24 @@ Planned only. No implementation, deployment, cost measurement or acceptance test
 ## Documentation audit
 
 The 12 October 2026 audit checked documentation against current source/configuration and verified the Phase 2 CI evidence. Only Markdown files changed. It did not repeat live ingestion, claim a newer data snapshot or reclassify known source warnings as passes. Relative links and task references were checked locally; the documentation commit also triggers the existing CI workflow.
+
+## Review fixes — 20 October 2026
+
+Validated locally against the working tree, including existing uncommitted changes. No new commit or remote CI run is claimed.
+
+| Check | Observed result |
+|---|---|
+| `.\tasks.ps1 test` | 25 passed, no skips |
+| `.\tasks.ps1 analytics-test` | 1 passed: three full dbt builds plus deliberate share/category failures |
+| Duplicate CSV headers | Rejected, including duplicate optional columns |
+| Raw snapshots | Creation, unchanged-file reuse, corruption rejection and invalid-input retention tested without database writes |
+| Download cap | Exact limit accepted; oversized response rejected without retry |
+| Full-snapshot replacement | Absent keys removed, replay stable, previous snapshot preserved on failed replacement |
+| Analytics deletions | Omitted day/carrier in a replacement snapshot becomes missing/incomplete analytics data |
+| Share contract | All-NULL and partial shares on positive usable days fail; non-NULL shares on zero-total days fail |
+| Documentation | Localhost port 5432, full-snapshot semantics and remaining completeness assumptions recorded |
+| `git diff --check` | Passed |
+
+Both Docker test tasks ran sequentially against the isolated `energy_test` database and stopped it afterward. The application database and live source were not refreshed. Historical source measurements and CI evidence above remain dated observations.
+
+Each validated input is now treated as the authoritative full snapshot. A structurally valid but truncated upstream file can therefore remove observations; completeness safeguards, offline replay, backup/restore and coordinated whole-pipeline concurrency remain future work.

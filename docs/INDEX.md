@@ -2,6 +2,10 @@
 
 Audited against the repository implementation on 12 October 2026. Phases 1 and 2 have operational guides; Phases 3-6 have planning briefs because their systems do not exist yet.
 
+The 20 October 2026 review fixes update snapshot reconciliation, header validation, regression coverage and localhost connection instructions. See [VALIDATION](VALIDATION.md) for the local checks; the earlier CI records do not validate these uncommitted changes.
+
+**Joining the project? Read [ONBOARDING](ONBOARDING.md) first** — it gives the reading order, the ground rules and a safe first exercise.
+
 | Phase | Status | Guide and coverage |
 |---|---|---|
 | 1 - Local ingestion | Implemented, local + CI verified | [PHASE1](PHASE1.md): source, architecture, setup, all ingestion tasks, configuration, tables, persistence, recovery, tests and limits |
@@ -11,7 +15,7 @@ Audited against the repository implementation on 12 October 2026. Phases 1 and 2
 | 5 - Databricks/Delta | Planned only | [PHASE5](PHASE5.md): cloud transformations, reconciliation, cost controls and acceptance gate |
 | 6 - Delivery/portfolio | Planned only | [PHASE6](PHASE6.md): deployment, dashboard, demo and acceptance gate |
 
-Start from [README](../README.md). Use [VALIDATION](VALIDATION.md) for dated evidence and [ROADMAP](ROADMAP.md) for sequencing. Do not interpret planned deliverables as existing capabilities.
+Start from [README](../README.md). Use [VALIDATION](VALIDATION.md) for dated evidence and [ROADMAP](ROADMAP.md) for sequencing. Do not interpret planned deliverables as existing capabilities. Cross-cutting engineering choices and their tradeoffs are recorded in [DECISIONS](DECISIONS.md).
 
 ## Command ownership
 
@@ -19,8 +23,8 @@ All commands are run as `.\tasks.ps1 <task>` from the repository root.
 
 | Phase | Tasks | Notes |
 |---|---|---|
-| Foundation | `doctor`, `init`, `build`, `up`, `ingest`, `verify`, `test`, `down` | `build` now also builds the default analytics image; `test` runs the 15 ingestion tests |
-| Analytics | `analytics`, `analytics-test`, `quality`, `explain` | `analytics-test` runs one multi-step scenario; `quality` and `explain` require an already running database |
+| Foundation | `doctor`, `init`, `build`, `up`, `ingest`, `verify`, `test`, `down` | `build` now also builds the default analytics image; `test` runs the ingestion unit/integration suite |
+| Analytics | `analytics`, `analytics-test`, `quality`, `explain` | `analytics-test` runs one multi-step scenario; `quality` and `explain` require an already running database. Run `test` and `analytics-test` sequentially: both share the one ephemeral `energy_test` database |
 | Future phases | None yet | Do not infer Airflow, Terraform or Databricks commands from the roadmap |
 
 ## Maintenance rule

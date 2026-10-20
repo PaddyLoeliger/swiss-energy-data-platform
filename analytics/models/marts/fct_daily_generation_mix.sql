@@ -1,3 +1,7 @@
+-- Grain: every calendar day x every expected carrier (dense grid).
+-- generation_share is a fraction (0..1) of the day's usable total, computed
+-- only for usable days with a positive total. It is NULL for missing,
+-- incomplete, negative-containing or zero-total days, never a made-up value.
 {{ config(indexes=[{'columns': ['production_date', 'energy_carrier'], 'unique': true}]) }}
 select f.production_date, d.energy_carrier, d.carrier_label,
     s.production_gwh,

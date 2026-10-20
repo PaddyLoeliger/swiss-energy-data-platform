@@ -17,7 +17,7 @@ From PowerShell in `C:\Projects\Swiss Energy Platform`, run each command separat
 .\tasks.ps1 explain
 ```
 
-- `analytics-test`: builds the dbt image with pinned direct package versions and runs a PostgreSQL integration scenario. It performs three complete dbt builds and an intentional failing contract test. Expect `1 passed`; a failure prints captured dbt output. It uses only `energy_test`, never the application data.
+- `analytics-test`: builds the dbt image with pinned direct package versions and runs a PostgreSQL integration scenario. It performs three complete dbt builds and intentional failing share and category contract tests. Expect `1 passed`; a failure prints captured dbt output. It uses only `energy_test`, never the application data.
 - `analytics`: rebuilds the image as needed and runs `dbt build` against your ingested data. Expect no errors. Warnings about stale data and negative values are deliberate; a successful build does not mean the source is fresh or error-free.
 - `quality`: displays source date coverage, source age, incomplete days and negative-value days. Run this after each ingestion and transformation. Ingestion alone does not refresh analytics tables.
 - `explain`: executes two read-only `EXPLAIN (ANALYZE, BUFFERS)` examples. It measures actual query execution; timings depend on cache and hardware.
@@ -45,7 +45,7 @@ All dbt relations live in `analytics`, separate from the ingestion tables in `pu
 | `dim_energy_carrier` | One of six reviewed source categories | Expected category contract and English labels |
 | `stg_electricity_production` | Observed day/carrier | Preserve reported GWh, negative flag and source run |
 | `fct_daily_generation` | Every calendar day in source range | Total, completeness and usability |
-| `fct_daily_generation_mix` | Every calendar day Ã— expected carrier | Nullable GWh and generation share (fraction, not percent) |
+| `fct_daily_generation_mix` | Every calendar day × expected carrier | Nullable GWh and generation share (fraction, not percent) |
 | `fct_generation_rolling` | Every calendar day in source range | Seven-day average of daily usable total GWh |
 | `energy_quality_status` | One row | Freshness and aggregate quality status |
 
@@ -67,17 +67,17 @@ Freshness and known negative/incomplete source days are warning-level dbt tests 
 
 Tables are rebuilt in full. With approximately 25,000 source rows, this is inexpensive and avoids incremental-watermark errors when historical values change. The integration scenario corrects the first day's Wind value from 10 to 17 GWh, replays the correction, and confirms the total changes from 60 to 67, the day-seven rolling average from 60 to 61, and day-eight remains 60 because the corrected day is outside its window. It also asserts corrected shares and stable row counts.
 
-The scenario then checks a wholly missing day, a missing carrier, a negative measurement and a zero-total day. Finally it deliberately adds an unknown carrier and requires dbt to fail its relationship contract. CI runs without a public-network data dependency.
+The scenario then loads a replacement snapshot omitting a whole day and one carrier, and containing a negative measurement and a zero-total day. This checks deletion reconciliation through to analytics without manual source-table deletes. Deliberate mart corruption verifies that missing/partial shares and non-NULL zero-total shares fail the share test. Finally it deliberately adds an unknown carrier and requires dbt to fail its relationship contract. CI runs without a public-network data dependency.
 
 Unique date indexes support narrow range queries. The mix model uses a compound `(production_date, energy_carrier)` index because date filters are the demonstrated access pattern. A broad sum by carrier must read most rows; PostgreSQL may appropriately choose a sequential scan and hash aggregate. An index is not automatically faster. Compare actual rows, buffer hits/reads and execution time in `explain`; do not force index scans or claim performance gains without measurement.
 
-dbt builds individual relations, not one transaction over the entire graph. A failed build can leave a mix of previous and newly built relations. This local phase assumes one ingestion/transformation run at a time and no readers during a failed deployment. Later orchestration and deployment phases should address concurrency and atomic publication. There is no deletion reconciliation in the ingestion layer, no cloud deployment and no Airflow scheduler yet.
+dbt builds individual relations, not one transaction over the entire graph. A failed build can leave a mix of previous and newly built relations. This local phase assumes one ingestion/transformation run at a time and no readers during a failed deployment. Later orchestration and deployment phases should address concurrency and atomic publication. The ingestion layer reconciles deletions from full snapshots. There is no cloud deployment or Airflow scheduler yet.
 
 dbt build artifacts/logs live in the disposable container's `/tmp` and are excluded from Git when produced locally. Persistent artifact retention and a served dbt catalogue are future improvements. Model and source descriptions are committed in `analytics/models/schema.yml`.
 
 References: [PostgreSQL adapter setup](https://docs.getdbt.com/docs/local/connect-data-platform/postgres-setup), [dbt data tests](https://docs.getdbt.com/docs/build/data-tests).
 
-## Observed local validation â€” 12 October 2026
+## Observed local validation — 12 October 2026
 
 - dbt Core 1.12.5, dbt-postgres 1.11.0, PostgreSQL 16; Docker images built successfully.
 - Original ingestion tests: 15 passed. Analytics integration scenario: 1 passed (three dbt builds plus intentional unknown-category rejection).

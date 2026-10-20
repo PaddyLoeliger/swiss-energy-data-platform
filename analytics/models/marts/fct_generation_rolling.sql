@@ -1,3 +1,8 @@
+-- Grain: every calendar day in the source range.
+-- average_daily_gwh_7d is the mean of usable_total_gwh over the trailing
+-- seven calendar days (current day + six preceding). It is emitted only when
+-- all seven days exist AND are usable; any short initial window, missing day
+-- or flagged day yields NULL rather than an average over fewer rows.
 {{ config(indexes=[{'columns': ['production_date'], 'unique': true}]) }}
 with windows as (
     select production_date,

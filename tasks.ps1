@@ -1,4 +1,10 @@
-param([ValidateSet('doctor','init','build','up','ingest','verify','test','analytics','analytics-test','quality','explain','down')][string]$Task = 'doctor')
+param(
+    [ValidateSet('doctor','init','build','up','ingest','replay','verify','test','analytics','analytics-test','quality','explain','down')][string]$Task = 'doctor',
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$SnapshotSha256,
+    [ValidateRange(0.0, 1.0)][decimal]$MaxRemovedFraction = 0.10,
+    [ValidateRange(0, 2147483647)][int]$MaxMissingDays = 7,
+    [switch]$AllowReduction
+)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Invoke-Docker {
@@ -28,7 +34,17 @@ switch ($Task) {
     }
     build { Invoke-Docker compose build }
     up { Invoke-Docker compose up -d --wait db }
-    ingest { Invoke-Docker compose run --rm pipeline energy ingest }
+    { $_ -in 'ingest', 'replay' } {
+        $energyArgs = @($Task)
+        if ($Task -eq 'replay') {
+            if (-not $SnapshotSha256) { throw 'replay requires -SnapshotSha256 <64-character lowercase checksum>' }
+            $energyArgs += $SnapshotSha256
+        }
+        $energyArgs += @('--max-removed-fraction', $MaxRemovedFraction.ToString([Globalization.CultureInfo]::InvariantCulture),
+                        '--max-missing-days', $MaxMissingDays.ToString([Globalization.CultureInfo]::InvariantCulture))
+        if ($AllowReduction) { $energyArgs += '--allow-reduction' }
+        Invoke-Docker compose run --rm pipeline energy @energyArgs
+    }
     verify { Invoke-Docker compose run --rm pipeline energy verify }
     test {
         try { Invoke-Docker compose --profile test run --build --rm tests }

@@ -25,9 +25,9 @@ flowchart LR
   E --> F[SQL verification and JSON summary]
 ```
 
-Primary key: `(production_date, energy_carrier)`. Decimal values retain source precision. Every successful load has a timestamp, URL, checksum and row count. Replaying a file does not duplicate observations; subsequent source corrections replace previous values. Validation rejects empty input, missing required columns, duplicate keys, invalid dates and non-finite values before database writes. Extra columns are tolerated. Negative values are preserved verbatim and flagged `negative_source_value_review`; their meaning requires source clarification. Failed DB loads roll back the run record and all observations. Failed validation leaves the raw snapshot for investigation.
+Primary key: `(production_date, energy_carrier)`. Decimal values retain source precision. Every successful load has a timestamp, URL, checksum and row count. Replaying a file does not duplicate observations; subsequent source corrections replace previous values. Validation rejects empty input, missing or duplicate column names, duplicate keys, invalid dates and non-finite values before database writes. Extra columns are tolerated. Negative values are preserved verbatim and flagged `negative_source_value_review`; their meaning requires source clarification. Failed DB loads roll back the run record, updates and deletions, preserving the previous snapshot. Failed validation leaves the raw snapshot for investigation.
 
-This phase downloads the **full snapshot**, not a true incremental feed. Deleted upstream records are not deleted locally. The latest run ID records last observation, not original creation. Raw snapshots and successful database run records accumulate; failed-run details are presently container stderr, not a durable audit table. Do not schedule overlapping loads. Credentials remain in environment variables; errors log their class only to avoid leaking connection details.
+This phase downloads the **full snapshot**, not a true incremental feed. Keys absent from a validated replacement snapshot are deleted locally in the same transaction as the upserts. The load API accepts full snapshots only, never partial updates. A valid but truncated upstream file also removes absent keys; source completeness remains an upstream assumption. The latest run ID records last observation, not original creation. Raw snapshots and successful database run records accumulate; failed-run details are presently container stderr, not a durable audit table. Do not schedule overlapping loads. Credentials remain in environment variables; errors log their class only to avoid leaking connection details.
 
 ## Windows setup, one step at a time
 
@@ -58,7 +58,7 @@ Open PowerShell in this repository. Run each command separately and check its re
    .\tasks.ps1 up
    docker compose ps
    ```
-   Expect `db` to be healthy. PostgreSQL is reachable only within this Compose network; existing host databases are unaffected.
+   Expect `db` to be healthy. PostgreSQL is reachable inside Compose and at `127.0.0.1:5432` on the host. If another local service uses port 5432, change the host-side port in `compose.yaml` (for example `127.0.0.1:5433:5432`) or remove the `ports` mapping. Container connections continue to use `db:5432`.
 
 5. **Run tests**
    ```powershell
@@ -112,7 +112,7 @@ The download allows three attempts with one- and two-second waits, a 60-second H
 
 Repository files live under `C:\Projects\Swiss Energy Platform`. PostgreSQL and raw snapshots live in Docker-managed named volumes (`swiss-energy-data-platform_postgres_data` and `swiss-energy-data-platform_raw_data`), not in this folder. Moving or cloning the repository does not copy those volumes. The fixed Compose project name means multiple local clones share the same project unless deliberately configured otherwise; do not run independent clones concurrently.
 
-The test database uses temporary container storage and is stopped by test tasks. No PostgreSQL host port is published. The application uses the database image's bootstrap user for this local demo; separate least-privilege ingestion/analytics roles are not implemented.
+The test database uses temporary container storage and is stopped by test tasks. The application database publishes localhost port 5432; the test database publishes no host port. The application uses the database image's bootstrap user for this local demo; separate least-privilege ingestion/analytics roles are not implemented.
 
 ## Raw database contract
 
@@ -125,7 +125,7 @@ The test database uses temporary container storage and is stopped by test tasks.
 | | `run_id` | Last successful load touching this observation; foreign key to run metadata |
 | | `quality_flag` | Generated `negative_source_value_review` or `not_flagged` |
 
-The source date has daily grain and no timestamp/time-zone conversion. Production is energy in GWh, not power in GW. The raw table does not store every historical revision. A new full load updates matching keys, adds new keys and leaves keys absent from the new source untouched.
+The source date has daily grain and no timestamp/time-zone conversion. Production is energy in GWh, not power in GW. The raw table does not store every historical revision. A new full load updates matching keys, adds new keys and removes keys absent from the new snapshot. A table lock serializes database writers, but whole-pipeline overlap remains unsupported because downloads and dbt publication are not coordinated.
 
 ## Troubleshooting and recovery
 
@@ -134,7 +134,7 @@ The source date has daily grain and no timestamp/time-zone conversion. Productio
 - `ValueError`: investigate the source schema/value or snapshot integrity. The CLI emits only the error class to avoid leaking connection details. Preserve the raw snapshot and use `parse_csv` in a private debugging session for its line-level exception; do not change source values merely to make a check pass.
 - `OperationalError`: check database health and local credentials. Editing `.env` does not update the password in an initialized PostgreSQL volume. Restore the known credential or perform a deliberate database password change; do not delete the volume as a routine fix.
 - A database write failure rolls back observations and run metadata together. Fix the cause, then rerun `ingest` and `verify`.
-- `verify` reconciles the latest run's count against rows carrying that run ID. It does not prove freshness, complete category coverage or upstream deletion reconciliation; Phase 2 adds further checks.
+- `verify` reconciles the latest run's count against rows carrying that run ID. It also requires the total stored count to match that run. It does not prove freshness or upstream completeness; Phase 2 adds further checks.
 - Python source is baked into the image: after an ingestion-code change, run `build` before `ingest`. Do not assume host edits are live-mounted.
 - `CREATE TABLE IF NOT EXISTS` initializes tables only; it is not a migration framework.
 
@@ -144,6 +144,6 @@ Use `down` to stop services without removing named volumes and `up` to resume. T
 
 The Phase 1 exit gate is a real download/load, successful SQL verification, repeat load without duplicate observations, passing unit/integration tests and a successful remote CI run. These passed on 12 October 2026; fixed row counts/date ranges in [VALIDATION.md](VALIDATION.md) describe that snapshot, not future required counts.
 
-The 15 tests cover BOM/extra-column handling, invalid records and schema changes, HTTP retry recovery/exhaustion, database replay/correction, rollback and negative-value flagging. CI uses fixtures, not live public downloads. A green CI run therefore does not prove current source availability. Automated source discovery, migrations, retention, failure audit and concurrent-run handling are future work.
+The ingestion tests cover BOM/extra-column handling, invalid records and schema changes, HTTP retry recovery/exhaustion and size limits, raw snapshot creation/reuse/corruption, database replay/correction/deletion, rollback and negative-value flagging. CI uses fixtures, not live public downloads. A green CI run therefore does not prove current source availability. Automated source discovery, migrations, retention, failure audit and concurrent-run handling are future work.
 
 Next: [Phase 2 analytics](PHASE2.md). Return to the [documentation index](INDEX.md).

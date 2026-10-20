@@ -1,3 +1,7 @@
+-- One-row status table: source date coverage, age, and quality counts.
+-- Freshness compares the latest observation date to PostgreSQL current_date
+-- (not the last download time). within_freshness_target uses the project
+-- policy var max_source_age_days; it is not an asserted source SLA.
 select current_date as checked_on,
     min(production_date) as first_source_date,
     max(production_date) as latest_source_date,

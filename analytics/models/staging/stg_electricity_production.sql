@@ -1,3 +1,6 @@
+-- Staging: one row per observed (date, carrier) from the raw ingestion table.
+-- Preserves signed source values, the negative-value flag and run lineage;
+-- adds is_non_negative for downstream completeness/usability rules.
 select
     production_date,
     energy_carrier,
