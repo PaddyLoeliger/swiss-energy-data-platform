@@ -6,7 +6,7 @@ This file consolidates the deliberate design choices and tradeoffs that are othe
 
 - **Context:** SFOE/Swissgrid publishes one CSV covering the full reporting history; upstream corrections and deletions are possible.
 - **Decision:** Download and validate the complete file on every run, then upsert by `(production_date, energy_carrier)` and delete absent keys in the same transaction. `load` accepts full snapshots only, never partial updates.
-- **Consequence:** Historical corrections propagate automatically and there is no watermark logic to get wrong at ~25k rows. Absent keys are removed. A structurally valid but truncated upstream file also removes absent keys: this policy trusts the full-snapshot source contract, not a guarantee of upstream completeness. Raw snapshots and successful-run metadata are retained.
+- **Consequence:** Historical corrections propagate automatically and there is no watermark logic to get wrong at ~25k rows. Absent keys are removed. Large losses of keys or observed dates are blocked by D11. Smaller reductions still trust the full-snapshot source contract; these checks cannot prove upstream completeness. Raw snapshots and successful-run metadata are retained.
 - **Detail:** [PHASE1](PHASE1.md) "Data and architecture"; [pipeline.py](../src/energy_platform/pipeline.py).
 
 ## D2: Retain and flag; never fabricate
@@ -44,10 +44,10 @@ This file consolidates the deliberate design choices and tradeoffs that are othe
 - **Consequence:** No binary floating-point drift in totals or share tests.
 - **Detail:** [pipeline.py](../src/energy_platform/pipeline.py); [mix_reconciles.sql](../analytics/tests/mix_reconciles.sql).
 
-## D7: CLI reports error class only
+## D7: Safe error reporting
 
 - **Context:** Third-party exceptions can embed connection strings or credentials.
-- **Decision:** The CLI prints a JSON event with `error_type` only; line-level validation detail is obtained by running `parse_csv` in a private debugging session.
+- **Decision:** Unexpected failures print a JSON event with `error_type` only; line-level validation detail is obtained by running `parse_csv` in a private debugging session. The controlled `SnapshotReductionError` reports only counts, policy limits and the snapshot checksum so operators can inspect and replay the exact rejected input.
 - **Consequence:** Credential hygiene at the cost of harder first-pass debugging; the tradeoff is intentional.
 - **Detail:** [cli.py](../src/energy_platform/cli.py); [PHASE1](PHASE1.md) troubleshooting.
 
@@ -71,5 +71,13 @@ This file consolidates the deliberate design choices and tradeoffs that are othe
 - **Decision:** Raw snapshots are named by SHA256 and created exclusively (`xb`); a checksum mismatch on an existing file stops ingestion.
 - **Consequence:** Corrupt partial writes are detected rather than silently reused. Snapshots accumulate until pruned manually; no retention job exists yet.
 - **Detail:** [pipeline.py](../src/energy_platform/pipeline.py); [PHASE1](PHASE1.md) recovery.
+
+## D11: Guard reductions and replay exact saved bytes
+
+- **Context:** Authoritative replacement can erase valid history if the upstream full snapshot is truncated.
+- **Decision:** Under the snapshot writer lock, compare existing keys/dates to incoming keys/dates. Reject more than 10% missing keys or more than seven entirely missing observed dates by default. Both limits are configurable; an explicit per-invocation override permits reviewed reductions.
+- **Consequence:** New rows cannot conceal deleted history. Exact-boundary losses pass. There is no baseline for the first load, and gradual loss or bad values still need independent source checks.
+- **Recovery:** Replay a retained CSV by SHA256 with the same validation and guard. Replay uses no source HTTP request and records local replay provenance. It does not rebuild dbt automatically or provide an independent backup. Override use appears in the CLI success event; durable failure/override auditing is still future work.
+- **Detail:** [PHASE1](PHASE1.md) "Offline replay and reduction safeguards"; `SnapshotPolicy`, `check_reduction` and `replay` in [pipeline.py](../src/energy_platform/pipeline.py).
 
 Return to the [documentation index](INDEX.md).

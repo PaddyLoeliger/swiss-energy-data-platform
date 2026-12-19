@@ -75,3 +75,22 @@ Validated locally against the working tree, including existing uncommitted chang
 Both Docker test tasks ran sequentially against the isolated `energy_test` database and stopped it afterward. The application database and live source were not refreshed. Historical source measurements and CI evidence above remain dated observations.
 
 Each validated input is now treated as the authoritative full snapshot. A structurally valid but truncated upstream file can therefore remove observations; completeness safeguards, offline replay, backup/restore and coordinated whole-pipeline concurrency remain future work.
+
+## Offline replay and reduction safeguards — 20 October 2026
+
+This follow-up implements the reduction safeguards and offline replay identified above. Local working-tree checks:
+
+| Check | Observed result |
+|---|---|
+| `.\tasks.ps1 test` | 40 passed, no skips |
+| `.\tasks.ps1 analytics-test` | 1 passed, including intentional deletion fixtures using an explicit override |
+| Threshold boundaries | Exactly allowed loss passes; losses beyond configured key/date limits fail; added keys cannot hide removed history |
+| Rejection safety | A 20-row snapshot followed by a one-row snapshot is rejected without changing measurements or adding a run record; rejected raw bytes remain available |
+| Recovery | Explicitly accept the saved reduced snapshot, then restore and replay the original snapshot with network access forbidden in the test; all 20 original values are restored and provenance recorded |
+| Replay integrity | Missing file, bad digest, changed bytes, oversized file and invalid CSV all fail before loading |
+| CLI | Policy/override forwarding, structured rejection and unexpected-error redaction tested |
+| PowerShell task | Parser validation and stubbed Docker argument forwarding passed for default ingestion and customized replay |
+| Pipeline image | `docker compose build pipeline` succeeded, making the new CLI available locally |
+| `git diff --check` | Passed |
+
+Both database test tasks ran sequentially against isolated `energy_test` and stopped it afterward. No live ingestion or application-database replacement was performed. Final repository inspection found the implementation in commit `e516fd2` (`finalised step 2`), with these documentation updates still uncommitted; remote CI was not checked. Replay restores observations, not a whole database backup; safeguards compare with the current snapshot and cannot detect all gradual loss or incorrect source values.

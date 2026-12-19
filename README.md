@@ -46,6 +46,8 @@ Use PowerShell 7 and a running Linux-container Docker engine with Compose v2. Ho
 
 `init` preserves an existing `.env`. Run `ingest` and `verify` a second time to validate replay. Stop without deleting data using `.\tasks.ps1 down`. The phase guides explain recovery and what persists.
 
+Saved snapshots can also be replayed without downloading the source: `.\tasks.ps1 replay -SnapshotSha256 <sha256>`. Ingestion and replay block losses exceeding 10% of existing observation keys or seven observed dates by default. See the [replay and reduction-safeguard runbook](docs/PHASE1.md#offline-replay-and-reduction-safeguards) for configurable limits, inspection and intentional overrides.
+
 ## Architecture and boundaries
 
 ```mermaid
