@@ -30,14 +30,14 @@ flowchart LR
 
 - [src/energy_platform/pipeline.py](../src/energy_platform/pipeline.py) — download, validate, load, verify. All ingestion logic is here; [cli.py](../src/energy_platform/cli.py) is a thin wrapper.
 - [analytics/models/](../analytics/models) — dbt. `staging` cleans, `marts` computes, `monitoring` reports quality. Grain and rules are in [schema.yml](../analytics/models/schema.yml) and as header comments in each SQL file.
-- [tasks.ps1](../tasks.ps1) — the only command surface. You never call docker/pytest/dbt directly; everything goes through `.\tasks.ps1 <task>`.
+- [tasks.ps1](../tasks.ps1) — the main command surface. Standard operations go through `.\tasks.ps1 <task>`.
 
 ## Ground rules that will bite you if ignored
 
 - **Never commit `.env`.** `init` generates it; `git check-ignore .env` should print `.env`.
 - **Run `test` and `analytics-test` sequentially**, never in parallel — they share one ephemeral test database.
 - **Code is baked into images.** After editing Python, run `.\tasks.ps1 build` before `ingest`; your host edits are not live-mounted.
-- **Ingestion does not refresh analytics.** After `ingest`, run `analytics` before trusting dashboard numbers.
+- **Ingestion and replay do not refresh analytics.** After `ingest` or `replay`, run `verify`, `analytics` and `quality` before trusting dashboard numbers. See the Phase 1 replay runbook for recovery and reduction limits.
 - **NULLs are intentional.** Incomplete or negative-containing days yield NULL usable totals and rolling averages. Zero-total days remain usable, but their shares are NULL; rolling averages also need seven usable days. These NULLs mean "metric unavailable" — it is the system refusing to fabricate, not a bug.
 - **Warnings are deliberate.** dbt freshness and negative-value warnings document source limitations. Do not suppress them to make output look clean.
 

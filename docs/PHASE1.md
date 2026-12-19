@@ -27,7 +27,7 @@ flowchart LR
 
 Primary key: `(production_date, energy_carrier)`. Decimal values retain source precision. Every successful load has a timestamp, URL, checksum and row count. Replaying a file does not duplicate observations; subsequent source corrections replace previous values. Validation rejects empty input, missing or duplicate column names, duplicate keys, invalid dates and non-finite values before database writes. Extra columns are tolerated. Negative values are preserved verbatim and flagged `negative_source_value_review`; their meaning requires source clarification. Failed DB loads roll back the run record, updates and deletions, preserving the previous snapshot. Failed validation leaves the raw snapshot for investigation.
 
-This phase downloads the **full snapshot**, not a true incremental feed. Keys absent from a validated replacement snapshot are deleted locally in the same transaction as the upserts. The load API accepts full snapshots only, never partial updates. A valid but truncated upstream file also removes absent keys; source completeness remains an upstream assumption. The latest run ID records last observation, not original creation. Raw snapshots and successful database run records accumulate; failed-run details are presently container stderr, not a durable audit table. Do not schedule overlapping loads. Credentials remain in environment variables; errors log their class only to avoid leaking connection details.
+This phase downloads the **full snapshot**, not a true incremental feed. Keys absent from a validated replacement snapshot are deleted locally in the same transaction as the upserts. The load API accepts full snapshots only, never partial updates. Before replacement, configurable limits check missing observation keys and observed dates against the current snapshot. Large reductions are blocked unless explicitly overridden; smaller reductions and the first load still rely on upstream completeness. The latest run ID records last observation, not original creation. Raw snapshots and successful database run records accumulate; failed-run details are presently container stderr, not a durable audit table. Do not schedule overlapping loads. Credentials remain in environment variables; unexpected errors log their class only to avoid leaking connection details. A blocked reduction reports safe counts, limits and the saved checksum.
 
 ## Windows setup, one step at a time
 
@@ -138,7 +138,57 @@ The source date has daily grain and no timestamp/time-zone conversion. Productio
 - Python source is baked into the image: after an ingestion-code change, run `build` before `ingest`. Do not assume host edits are live-mounted.
 - `CREATE TABLE IF NOT EXISTS` initializes tables only; it is not a migration framework.
 
-Use `down` to stop services without removing named volumes and `up` to resume. There is no implemented backup/restore or offline-snapshot replay command. Do not treat a retained local volume as a tested backup. An interrupted raw-file write may leave a corrupt checksum-named file; ingestion detects the mismatch on reuse and stops, so investigate before retrying.
+Use `down` to stop services without removing named volumes and `up` to resume. Offline snapshot replay is implemented below. Database backup/restore remains unimplemented. Do not treat a retained local volume as a tested backup. An interrupted raw-file write may leave a corrupt checksum-named file; ingestion detects the mismatch on reuse and stops, so investigate before retrying.
+
+## Offline replay and reduction safeguards
+
+Rebuild the images with `.\tasks.ps1 build` after updating this checkout. Replay reads `/data/raw/<sha256>.csv` from the existing raw-data volume and requires PostgreSQL; it makes no source HTTP request. Building images may require network access.
+
+Choose a checksum from a prior successful ingestion, a `snapshot_rejected` event, or list the retained files:
+
+```powershell
+docker compose run --rm --no-deps pipeline ls /data/raw
+```
+
+Use the 64-character lowercase filename without `.csv`. Select a known-good snapshot by its recorded validation evidence, not simply the filename order. A checksum verifies byte identity, not whether the data is correct.
+
+```powershell
+$snapshotSha256 = '<replace with the saved 64-character checksum>'
+.\tasks.ps1 replay -SnapshotSha256 $snapshotSha256
+.\tasks.ps1 verify
+.\tasks.ps1 analytics
+.\tasks.ps1 quality
+```
+
+Replay checks the file size, requested checksum, CSV contract and reduction limits before replacement. Missing, corrupt or invalid files cannot alter observations. A successful replay creates a new run with the same digest and `source_url` set to `snapshot:sha256:<digest>` to distinguish local replay from a fresh download. Original successful-run records remain available. Analytics must be rebuilt after replay.
+
+Both `ingest` and `replay` use these defaults:
+
+| Option | Default | Blocks when |
+|---|---|---|
+| `-MaxRemovedFraction` | `0.10` | More than 10% of existing `(date, carrier)` keys disappear |
+| `-MaxMissingDays` | `7` | More than seven previously observed dates disappear entirely |
+| `-AllowReduction` | Off | Explicitly bypasses both reduction checks for this invocation |
+
+Limits are inclusive: exactly 10% or seven missing days is allowed. Missing dates include interior gaps and lost leading/trailing coverage. New observations do not offset removed keys. Checks run under the writer lock before run metadata or observations are changed. An empty database has no comparison baseline. Empty or duplicate-key inputs are rejected even with an override.
+
+Example of tighter limits:
+
+```powershell
+.\tasks.ps1 ingest -MaxRemovedFraction 0.02 -MaxMissingDays 0
+```
+
+A blocked load returns a nonzero exit and `snapshot_rejected` JSON containing the checksum, previous/incoming counts, removed-row count, missing-day count and limits. The downloaded snapshot remains on disk; the prior database snapshot remains intact. Inspect the saved input and confirm that the reduced coverage is intentional. Then, if appropriate, replay those exact reviewed bytes:
+
+```powershell
+.\tasks.ps1 replay -SnapshotSha256 $snapshotSha256 -AllowReduction
+```
+
+The success event includes `reduction_override: true`. The override is per invocation and never disables checksum or CSV validation. It is reported in stdout, not in a dedicated durable audit field. Do not add it to an unattended scheduler by default. The direct CLI equivalents are `energy replay <sha256>`, `--max-removed-fraction`, `--max-missing-days`, and `--allow-reduction`; `RAW_DIR` selects the snapshot directory.
+
+Recovery after an unwanted accepted replacement follows the same replay/verify/analytics sequence using the previous known-good digest. Restoring an older snapshot can itself remove newer keys, so the reduction guard still applies.
+
+These are anomaly checks, not proof of source completeness: small or repeated reductions can pass, values can be wrong without keys disappearing, and the first load has no baseline. Local raw snapshots are not an independently backed-up copy. Whole-pipeline concurrency and database backup/restore remain separate concerns.
 
 ## Acceptance and test scope
 
