@@ -2,7 +2,7 @@
 
 Audited against the repository implementation on 12 October 2026. Phases 1 and 2 have operational guides; Phases 3-6 have planning briefs because their systems do not exist yet.
 
-The 20 October 2026 work updates snapshot reconciliation, header validation, regression coverage and localhost connection instructions, then adds checksum-verified offline replay and configurable reduction safeguards. See [VALIDATION](VALIDATION.md) for the local checks; the earlier CI records do not validate these uncommitted changes.
+The 20 October 2026 work updates snapshot reconciliation, header validation, regression coverage and localhost connection instructions, then adds checksum-verified offline replay and configurable reduction safeguards. See [VALIDATION](VALIDATION.md) for the local checks; the implementation is in commit `e516fd2`, and its GitHub CI run passed on 20 October 2026.
 
 **Joining the project? Read [ONBOARDING](ONBOARDING.md) first** — it gives the reading order, the ground rules and a safe first exercise.
 
